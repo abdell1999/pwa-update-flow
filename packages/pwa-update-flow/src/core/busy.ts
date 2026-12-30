@@ -18,10 +18,12 @@ export function createBusy(locks: LockManager | undefined, onChange: () => void)
   let count = 0
   let granted = 0
   let freeLock = (): void => {}
+  /** Settles once the browser has taken back every lock this window let go. */
+  let freed: Promise<unknown> = Promise.resolve()
 
   function takeLock(): void {
     const done = new Promise<void>((resolve) => { freeLock = resolve })
-    locks
+    const request = locks
       ?.request(LOCK, { mode: 'shared' }, async () => {
         granted++
         await done
@@ -29,6 +31,7 @@ export function createBusy(locks: LockManager | undefined, onChange: () => void)
       })
       // Locks can be denied, as in a sandboxed frame; then only this window counts.
       .catch(() => {})
+    freed = Promise.all([freed, request])
   }
 
   return {
@@ -44,10 +47,12 @@ export function createBusy(locks: LockManager | undefined, onChange: () => void)
         onChange()
       }
     },
-    acquire() {
+    async acquire() {
+      const nothingToRelease = (): void => {}
+      if (!locks) return nothingToRelease
+      if (count > 0) return null
+      await freed
       return new Promise((resolve) => {
-        const nothingToRelease = (): void => {}
-        if (!locks) return resolve(nothingToRelease)
         locks
           .request(LOCK, { mode: 'exclusive', ifAvailable: true }, (lock) => {
             if (!lock) return resolve(null)

@@ -106,6 +106,15 @@ describe('update()', () => {
     expect(a.state.blocked).toBe(false)
   })
 
+  it('does not take its own lock, still being freed, for another window', async () => {
+    const { registration, a } = await twoWindows()
+    registration.install()
+    const release = a.hold()
+    await flush()
+    release()
+    expect(await a.update()).toBe('updating')
+  })
+
   it('posts only once when called twice', async () => {
     const { registration, a } = await twoWindows()
     const worker = registration.install()
