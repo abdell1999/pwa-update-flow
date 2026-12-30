@@ -5,7 +5,6 @@ export default defineConfig({
     index: 'src/index.ts',
     'vue/index': 'src/vue/index.ts',
     'nuxt/module': 'src/nuxt/module.ts',
-    'nuxt/runtime/index': 'src/nuxt/runtime/index.ts',
     'nuxt/runtime/plugin': 'src/nuxt/runtime/plugin.ts',
   },
   format: ['esm'],

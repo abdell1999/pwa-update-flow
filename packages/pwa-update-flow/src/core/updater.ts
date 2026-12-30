@@ -13,7 +13,8 @@ function browserEnv(): PwaUpdateEnv {
   const nav = typeof navigator === 'undefined' ? undefined : navigator
   return {
     serviceWorker: nav?.serviceWorker,
-    locks: nav?.locks,
+    // Node has locks too, but nothing to update: a server must not keep one.
+    locks: nav?.serviceWorker && nav.locks,
     document: typeof document === 'undefined' ? undefined : document,
     isOnline: () => nav?.onLine !== false,
     reload: () => window.location.reload(),

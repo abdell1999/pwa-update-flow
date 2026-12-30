@@ -1,0 +1,14 @@
+{
+  "name": "pwa-update-flow-nuxt-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "nuxt generate",
+    "dev": "nuxt dev"
+  },
+  "dependencies": {
+    "@vite-pwa/nuxt": "^1.1.1",
+    "nuxt": "^4.7.1",
+    "pwa-update-flow": "workspace:*"
+  }
+}

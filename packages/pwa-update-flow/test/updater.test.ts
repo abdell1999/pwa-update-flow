@@ -97,6 +97,14 @@ describe('lifecycle', () => {
     vi.unstubAllGlobals()
   })
 
+  it('takes no lock where there are no service workers, as in Node', async () => {
+    const request = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { locks: { request } })
+    createPwaUpdate().hold()
+    expect(request).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
   it('start() twice tracks once and stop() removes every listener', async () => {
     const { win, updater } = await started()
     const worker = win.registration.install()
