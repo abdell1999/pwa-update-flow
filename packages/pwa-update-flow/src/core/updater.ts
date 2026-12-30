@@ -1,4 +1,8 @@
+import { createBusy } from './busy'
 import type { PwaUpdate, PwaUpdateEnv, PwaUpdateOptions, PwaUpdateState, UpdateResult } from './types'
+
+/** How long `update()` waits for the new worker to take over before it can be tried again. */
+const ACTIVATION_TIMEOUT = 10_000
 
 function browserEnv(): PwaUpdateEnv {
   const nav = typeof navigator === 'undefined' ? undefined : navigator
@@ -23,7 +27,16 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
   let started = false
   let registration: ServiceWorkerRegistration | undefined
   let waiting: ServiceWorker | undefined
-  let reloading = false
+  let reloadPending = false
+  let reloaded = false
+  let attempt: Promise<UpdateResult> | undefined
+  let finishUpdate = (): void => {}
+
+  const busy = createBusy(env.locks, () => {
+    const working = busy.count() > 0
+    set({ busy: working, blocked: working ? 'here' : false })
+    if (!working && reloadPending) reload()
+  })
 
   function set(change: Partial<PwaUpdateState>): void {
     const next = { ...state, ...change }
@@ -33,8 +46,14 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
   }
 
   function reload(): void {
-    if (reloading) return
-    reloading = true
+    if (reloaded) return
+    set({ updating: true })
+    if (busy.count() > 0) {
+      // The files of this version are gone, but the work comes first.
+      reloadPending = true
+      return
+    }
+    reloaded = true
     env.reload()
   }
 
@@ -46,9 +65,11 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
         set({ available: true })
       } else if (worker.state === 'redundant' && waiting === worker) {
         waiting = undefined
-        set({ available: false })
+        finishUpdate()
+        set({ available: false, blocked: busy.count() > 0 ? 'here' : false })
       } else if (worker.state === 'activated') {
         // Also reaches pages that no service worker controls yet, unlike `controllerchange`.
+        finishUpdate()
         reload()
       }
     }
@@ -72,11 +93,58 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
       track(ready.waiting)
       track(ready.installing)
     })
+    const { document } = env
+    if (!document) return
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') void refreshBlocked()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    cleanups.push(() => document.removeEventListener('visibilitychange', onVisibility))
+  }
+
+  /** The browser does not tell when other windows finish, so look when the person comes back. */
+  async function refreshBlocked(): Promise<void> {
+    if (state.blocked !== 'elsewhere' || (await busy.elsewhere())) return
+    if (state.blocked === 'elsewhere') set({ blocked: false })
+  }
+
+  async function tryUpdate(): Promise<UpdateResult> {
+    if (!waiting) return 'none'
+    if (busy.count() > 0) return 'busy'
+    const release = await busy.acquire()
+    if (!release) {
+      if (busy.count() > 0) return 'busy'
+      set({ blocked: 'elsewhere' })
+      return 'busy-elsewhere'
+    }
+    // Things may have changed while the browser granted the lock.
+    if (!waiting || busy.count() > 0) {
+      release()
+      return waiting ? 'busy' : 'none'
+    }
+    const timer = setTimeout(() => finishUpdate(), ACTIVATION_TIMEOUT)
+    // The lock stays until the new worker is in, so no other window starts working in between.
+    finishUpdate = () => {
+      finishUpdate = () => {}
+      clearTimeout(timer)
+      release()
+      set({ updating: false })
+    }
+    set({ updating: true, blocked: false })
+    waiting.postMessage({ type: 'SKIP_WAITING' })
+    return 'updating'
+  }
+
+  function update(): Promise<UpdateResult> {
+    if (state.updating) return Promise.resolve('updating')
+    attempt ??= tryUpdate().finally(() => { attempt = undefined })
+    return attempt
   }
 
   function stop(): void {
     for (const cleanup of cleanups) cleanup()
     cleanups = []
+    finishUpdate()
     started = false
     registration = undefined
     waiting = undefined
@@ -91,7 +159,7 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
     start,
     stop,
     async check(): Promise<void> {},
-    hold: () => () => {},
-    async update(): Promise<UpdateResult> { return 'none' },
+    hold: busy.hold,
+    update,
   }
 }
