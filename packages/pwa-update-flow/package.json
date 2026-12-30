@@ -1,0 +1,91 @@
+{
+  "name": "pwa-update-flow",
+  "version": "0.1.0",
+  "description": "Update notices for PWAs that never reload a window with work in progress. Works across tabs; core, Vue and Nuxt.",
+  "keywords": [
+    "pwa",
+    "service-worker",
+    "update",
+    "reload",
+    "vite-pwa",
+    "workbox",
+    "web-locks",
+    "vue",
+    "nuxt"
+  ],
+  "license": "MIT",
+  "author": "Abdellah (abdell1999)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abdell1999/pwa-update-flow.git",
+    "directory": "packages/pwa-update-flow"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./vue": {
+      "types": "./dist/vue/index.d.ts",
+      "import": "./dist/vue/index.js"
+    },
+    "./nuxt": {
+      "types": "./dist/nuxt/module.d.ts",
+      "import": "./dist/nuxt/module.js"
+    },
+    "./nuxt/runtime": {
+      "types": "./dist/nuxt/runtime/index.d.ts",
+      "import": "./dist/nuxt/runtime/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "browser-check": "node scripts/browser-check.mjs",
+    "lint": "publint && attw --pack . --profile esm-only"
+  },
+  "peerDependencies": {
+    "@nuxt/kit": "^3 || ^4",
+    "@nuxt/schema": "^3 || ^4",
+    "nuxt": "^3 || ^4",
+    "vue": "^3.4"
+  },
+  "peerDependenciesMeta": {
+    "@nuxt/kit": {
+      "optional": true
+    },
+    "@nuxt/schema": {
+      "optional": true
+    },
+    "nuxt": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@nuxt/kit": "^4.7.1",
+    "@nuxt/schema": "^4.7.1",
+    "@types/node": "^22",
+    "@vue/test-utils": "^2.6.0",
+    "happy-dom": "^21.0.4",
+    "playwright-core": "^1.66.0",
+    "publint": "^0.3.25",
+    "tsup": "^9.0.0",
+    "typescript": "~5.8.3",
+    "vitest": "^4.1.12",
+    "vue": "^3.5"
+  }
+}

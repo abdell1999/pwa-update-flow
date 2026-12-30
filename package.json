@@ -1,0 +1,13 @@
+{
+  "name": "pwa-update-flow-workspace",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "pnpm -C packages/pwa-update-flow test",
+    "build": "pnpm -C packages/pwa-update-flow build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -C packages/pwa-update-flow lint",
+    "browser-check": "pnpm -C packages/pwa-update-flow browser-check"
+  }
+}
