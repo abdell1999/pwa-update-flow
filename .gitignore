@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.nuxt/
+.output/
+*.tgz
+*.log
+# Internal design notes; not for the public repo.
+docs/superpowers/
