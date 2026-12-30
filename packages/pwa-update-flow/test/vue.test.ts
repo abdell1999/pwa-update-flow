@@ -65,6 +65,22 @@ describe('usePwaUpdate', () => {
   })
 })
 
+describe('providePwaUpdate during hydration', () => {
+  it('shows a waiting version only when told, but the work at once', async () => {
+    const { win, updater } = await setup()
+    win.registration.install()
+    let show = (): void => {}
+    const plugin = { install: (app: App) => providePwaUpdate(app, updater, (ready) => { show = ready }) }
+    const wrapper = mount(Notice, { global: { plugins: [plugin] } })
+    updater.hold()
+    await nextTick()
+    expect(wrapper.text()).toBe('[false,true,"here",false]')
+    show()
+    await nextTick()
+    expect(wrapper.text()).toBe('[true,true,"here",false]')
+  })
+})
+
 describe('useUpdateBlock', () => {
   it('blocks at once while the source is true, not a tick later', async () => {
     const { updater, global } = await setup()

@@ -29,7 +29,7 @@ interface PwaOptions {
 }
 
 function configProblem(pwa: PwaOptions | undefined): string | undefined {
-  if (!pwa) return 'no `pwa` options found: it needs @vite-pwa/nuxt to register the service worker.'
+  if (!pwa) return 'no `pwa` key in nuxt.config. The service worker comes from @vite-pwa/nuxt, and only options under that key can be checked: make sure registerType is \'prompt\'.'
   if (pwa.disable || pwa.selfDestroying) return undefined
   if (pwa.registerType === 'autoUpdate') {
     return "pwa.registerType is 'autoUpdate', so pages reload by themselves and lose work in progress. Use registerType: 'prompt'."

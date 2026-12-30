@@ -30,8 +30,41 @@ export class FakeWorker extends CountingTarget {
   }
 }
 
+/** BroadcastChannel between the windows of a test: everyone but the sender hears it, a moment later. */
+export class FakeChannels {
+  private open = new Set<CountingTarget>()
+  /** Messages wait here while true, as when they arrive after the service worker's events. */
+  paused = false
+  private pending: (() => void)[] = []
+
+  channel(): BroadcastChannel & CountingTarget {
+    const port = new CountingTarget()
+    this.open.add(port)
+    return Object.assign(port, {
+      postMessage: (data: unknown) => {
+        const deliver = (): void => {
+          for (const other of this.open) if (other !== port) other.dispatchEvent(new MessageEvent('message', { data }))
+        }
+        if (this.paused) this.pending.push(deliver)
+        else void Promise.resolve().then(deliver)
+      },
+      close: () => { this.open.delete(port) },
+    }) as unknown as BroadcastChannel & CountingTarget
+  }
+
+  resume(): void {
+    this.paused = false
+    for (const deliver of this.pending.splice(0)) deliver()
+  }
+
+  get size(): number {
+    return this.open.size
+  }
+}
+
 /** One per origin: every window of the origin sees the same registration. */
 export class FakeRegistration extends CountingTarget {
+  scope = 'https://app.test/'
   installing: FakeWorker | null = null
   waiting: FakeWorker | null = null
   update = vi.fn(async () => {})
@@ -98,6 +131,8 @@ export interface FakeWindow {
   env: PwaUpdateEnv
   reload: ReturnType<typeof vi.fn>
   registration: FakeRegistration
+  /** `navigator.serviceWorker`. */
+  container: CountingTarget & { controller: unknown }
   document: CountingTarget & { visibilityState: DocumentVisibilityState }
   /** Resolves `navigator.serviceWorker.ready`; pending until the first worker is active. */
   activate(): void
@@ -109,13 +144,15 @@ export interface FakeWindow {
 let windows = 0
 
 export function fakeWindow(
-  options: { registration?: FakeRegistration; locks?: FakeLocks | null; ready?: boolean } = {},
+  options: { registration?: FakeRegistration; locks?: FakeLocks | null; channels?: FakeChannels | null; ready?: boolean } = {},
 ): FakeWindow {
   const registration = options.registration ?? new FakeRegistration()
   let activate = (): void => {}
   const ready = new Promise<FakeRegistration>((resolve) => { activate = () => resolve(registration) })
   if (options.ready !== false) activate()
   const document = Object.assign(new CountingTarget(), { visibilityState: 'visible' as DocumentVisibilityState })
+  const container = Object.assign(new CountingTarget(), { ready, controller: {} as unknown })
+  const channels = options.channels === null ? undefined : (options.channels ?? new FakeChannels())
   const reload = vi.fn()
   const setVisibility = (state: DocumentVisibilityState): void => {
     document.visibilityState = state
@@ -125,13 +162,15 @@ export function fakeWindow(
   const win: FakeWindow = {
     reload,
     registration,
+    container,
     document,
     activate,
     online: true,
     show: () => setVisibility('visible'),
     hide: () => setVisibility('hidden'),
     env: {
-      serviceWorker: { ready } as unknown as ServiceWorkerContainer,
+      serviceWorker: container as unknown as ServiceWorkerContainer,
+      openChannel: channels && (() => channels.channel()),
       locks,
       document: document as unknown as Document,
       isOnline: () => win.online,

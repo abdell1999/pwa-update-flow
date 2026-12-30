@@ -59,7 +59,15 @@ The build warns if the `pwa` options would make pages reload by themselves.
 
 1. Change `registerType` to `'prompt'`.
 2. Remove `client.periodicSyncForUpdates`: this library already looks for new versions.
-3. Add the notice and the blocks.
+3. If you write your own service worker (`injectManifest`), remove any `self.skipWaiting()` that runs on install and call it only when the page asks. The build cannot check this:
+
+   ```ts
+   self.addEventListener('message', (event) => {
+     if (event.data?.type === 'SKIP_WAITING') self.skipWaiting()
+   })
+   ```
+
+4. Add the notice and the blocks.
 
 Pages that are open with the old version do not reload. They get the new one after every tab of the app is closed.
 
@@ -77,12 +85,16 @@ Under `pwaUpdateFlow` in `nuxt.config`:
 ```ts
 import { createPwaUpdate } from 'pwa-update-flow'
 import { providePwaUpdate } from 'pwa-update-flow/vue'
+import { registerSW } from 'virtual:pwa-register'
 
 const updater = createPwaUpdate()
 providePwaUpdate(app, updater)
+updater.start() // before registerSW()
+registerSW()
 app.mount('#app')
-updater.start()
 ```
+
+Call `start()` before registering the service worker. `vite-plugin-pwa` reloads the page on its own when a new version takes over, and only code that listens earlier can hold that back while there is work.
 
 `usePwaUpdate` and `useUpdateBlock` are exported from `pwa-update-flow/vue`.
 
@@ -113,9 +125,9 @@ In Nuxt, the same updater is `useNuxtApp().$pwaUpdate`.
 
 ## Limits
 
-- Use only `update()`. `$pwa.updateServiceWorker()` reloads every window without looking at the work in progress.
-- With `injectManifest`, your service worker has to handle the message: `self.addEventListener('message', (event) => { if (event.data?.type === 'SKIP_WAITING') self.skipWaiting() })`. The one `generateSW` writes already does.
-- Other tabs are known through [Web Locks](https://developer.mozilla.org/docs/Web/API/Web_Locks_API). Without them, only the current window counts.
+- Use only `update()`. `$pwa.updateServiceWorker()` does not look at the work in other windows, and reloads the ones that have not declared any.
+- On a first visit no service worker controls the page yet, and the browser may activate a new version without waiting. The page does not reload: the notice shows, and `update()` reloads that window.
+- Other tabs are known through [Web Locks](https://developer.mozilla.org/docs/Web/API/Web_Locks_API). Without them, only the current window counts. Without `BroadcastChannel`, a window that no service worker controls shows the notice instead of reloading with the others.
 - Locks belong to the origin. Two apps on the same origin, such as `example.com/a` and `example.com/b`, block each other's updates.
 - The browser does not tell when another tab finishes, so `blocked` stays `'elsewhere'` until the page is shown again or `update()` is called.
 

@@ -13,15 +13,26 @@ const KEY: InjectionKey<Provided | null> = Symbol('pwa-update-flow')
 
 const INACTIVE: Readonly<PwaUpdateState> = { available: false, busy: false, blocked: false, updating: false }
 
-/** Makes `updater` available to `usePwaUpdate()` and `useUpdateBlock()` in the whole app. */
-export function providePwaUpdate(app: App, updater: PwaUpdate): void {
-  const state = shallowRef(updater.state)
-  updater.subscribe((next) => { state.value = next })
+/**
+ * Makes `updater` available to `usePwaUpdate()` and `useUpdateBlock()` in the whole app.
+ * On a server-rendered page, `whenHydrated` receives the function to call once hydration ends;
+ * until then a new version is not shown, because the server's HTML has no notice.
+ */
+export function providePwaUpdate(app: App, updater: PwaUpdate, whenHydrated?: (show: () => void) => void): void {
+  let hydrating = !!whenHydrated
+  const visible = (state: Readonly<PwaUpdateState>): Readonly<PwaUpdateState> =>
+    hydrating ? { ...state, available: false, updating: false } : state
+  const state = shallowRef(visible(updater.state))
+  updater.subscribe((next) => { state.value = visible(next) })
+  whenHydrated?.(() => {
+    hydrating = false
+    state.value = updater.state
+  })
   app.provide(KEY, { updater, state })
 }
 
 export interface UsePwaUpdate {
-  /** A new version is installed and waiting: show the notice. */
+  /** A new version is ready: show the notice. */
   available: ComputedRef<boolean>
   /** This window has work in progress. */
   busy: ComputedRef<boolean>

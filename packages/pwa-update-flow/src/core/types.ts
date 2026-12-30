@@ -10,7 +10,7 @@ export type UpdateResult =
   | 'none'
 
 export interface PwaUpdateState {
-  /** A new version is installed and waiting. */
+  /** A new version is ready: `update()` switches to it. */
   available: boolean
   /** This window has work in progress. */
   busy: boolean
@@ -24,6 +24,8 @@ export interface PwaUpdateState {
 export interface PwaUpdateEnv {
   serviceWorker?: ServiceWorkerContainer
   locks?: LockManager
+  /** Tells the other windows that an update was accepted. */
+  openChannel?: () => BroadcastChannel
   document?: Document
   isOnline(): boolean
   reload(): void
@@ -41,7 +43,10 @@ export interface PwaUpdate {
   /** Replaced by a new object on every change. */
   readonly state: Readonly<PwaUpdateState>
   subscribe(listener: (state: Readonly<PwaUpdateState>) => void): () => void
-  /** Starts following the service worker. Safe to call twice. */
+  /**
+   * Starts following the service worker. Call it before other code listens to it (workbox, the
+   * PWA plugin), so their reloads can be held back while there is work. Safe to call twice.
+   */
   start(): void
   stop(): void
   /** Looks for a new version now. Never rejects. */

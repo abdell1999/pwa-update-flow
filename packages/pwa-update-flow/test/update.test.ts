@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPwaUpdate } from '../src/index'
-import { FakeLocks, FakeRegistration, fakeWindow, flush } from './fakes'
+import { FakeChannels, FakeLocks, FakeRegistration, fakeWindow, flush } from './fakes'
 
 /** Two windows of the same app: one registration, one set of locks. */
-async function twoWindows(locks: FakeLocks | null = new FakeLocks()) {
+async function twoWindows(locks: FakeLocks | null = new FakeLocks(), channels: FakeChannels | null = new FakeChannels()) {
   const registration = new FakeRegistration()
-  const winA = fakeWindow({ registration, locks })
-  const winB = fakeWindow({ registration, locks })
+  const winA = fakeWindow({ registration, locks, channels })
+  const winB = fakeWindow({ registration, locks, channels })
   const a = createPwaUpdate({ env: winA.env, checkEvery: false })
   const b = createPwaUpdate({ env: winB.env, checkEvery: false })
   a.start()
@@ -160,6 +160,58 @@ describe('update()', () => {
 })
 
 describe('reload with several windows', () => {
+  it('the other window reloads even if it hears about the update after the worker took over', async () => {
+    const channels = new FakeChannels()
+    const { registration, winB, a, b } = await twoWindows(undefined, channels)
+    const worker = registration.install()
+    channels.paused = true
+    await a.update()
+    worker.setState('activated')
+    expect(winB.reload).not.toHaveBeenCalled()
+    expect(b.state.available).toBe(true)
+    channels.resume()
+    expect(winB.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('without BroadcastChannel the other window offers the version instead', async () => {
+    const { registration, winA, winB, a, b } = await twoWindows(undefined, null)
+    const worker = registration.install()
+    await a.update()
+    worker.setState('activated')
+    expect(winA.reload).toHaveBeenCalledTimes(1)
+    expect(winB.reload).not.toHaveBeenCalled()
+    expect(await b.update()).toBe('updating')
+    expect(winB.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores another app of the same origin', async () => {
+    const channels = new FakeChannels()
+    const { registration, a } = await twoWindows(undefined, channels)
+    const other = fakeWindow({ channels })
+    other.registration.scope = 'https://app.test/other/'
+    const updater = createPwaUpdate({ env: other.env, checkEvery: false })
+    updater.start()
+    await flush()
+    const otherWorker = other.registration.install()
+    registration.install()
+    await a.update()
+    await flush()
+    otherWorker.setState('activated')
+    expect(other.reload).not.toHaveBeenCalled()
+  })
+
+  it('accepting one version does not accept the next', async () => {
+    const { registration, winB, a, b } = await twoWindows()
+    const second = registration.install()
+    await a.update()
+    await flush()
+    second.setState('redundant')
+    const third = registration.install()
+    third.setState('activated')
+    expect(winB.reload).not.toHaveBeenCalled()
+    expect(b.state.available).toBe(true)
+  })
+
   it('reloads every window', async () => {
     const { registration, winA, winB, a, b } = await twoWindows()
     const worker = registration.install()

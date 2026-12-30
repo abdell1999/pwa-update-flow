@@ -24,18 +24,24 @@ for (const dir of [PROMPT, AUTO]) {
   }
 }
 
+/** A worker that takes a second to take over, leaving time for another window to start working. */
+const SLOW = 'const skip = self.skipWaiting.bind(self); self.skipWaiting = () => new Promise((r) => setTimeout(r, 1000)).then(skip);\n'
+
 /** Like GitHub Pages: /404 comes from 404.html. Without it the precache fails and nothing installs. */
 async function serve(dir) {
-  const site = { dir, version: 1 }
+  const site = { dir, version: 1, slow: false }
   const server = http.createServer((request, response) => {
+    if (request.url === '/sandbox-host') {
+      return response.writeHead(200, { 'content-type': 'text/html' }).end('<iframe sandbox="allow-scripts" src="/"></iframe>')
+    }
     let file = path.join(site.dir, decodeURIComponent(new URL(request.url, 'http://x').pathname))
     if (existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html')
     if (!existsSync(file) && existsSync(`${file}.html`)) file += '.html'
     if (!existsSync(file)) return response.writeHead(404).end()
     let body = readFileSync(file)
-    if (path.basename(file) === 'sw.js') body = `${body}\n// version ${site.version}\n`
+    if (path.basename(file) === 'sw.js') body = `${site.slow ? SLOW : ''}${body}\n// version ${site.version}\n`
     response
-      .writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' })
+      .writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache', 'access-control-allow-origin': '*' })
       .end(body)
   })
   await new Promise((resolve) => server.listen(0, resolve))
@@ -161,6 +167,60 @@ const cases = {
     await lookForUpdate(second)
     await second.getByRole('button', { name: 'Update' }).click()
     await Promise.all([reloaded(first), reloaded(second)])
+  },
+
+  async 'a first visit does not reload when a version appears'(context, site) {
+    const page = await open(context, site)
+    await work(page)
+    assert(await page.evaluate(() => navigator.serviceWorker.controller === null), 'the page was controlled')
+    site.version = 2
+    await lookForUpdate(page)
+    await notice(page).waitFor()
+    await settle(page)
+    assert(await kept(page), 'the page reloaded without asking')
+    await page.getByRole('button', { name: 'Update' }).click()
+    await reloaded(page)
+  },
+
+  async 'closing the other tab does not reload a first visit'(context, site) {
+    const first = await open(context, site)
+    await work(first)
+    const second = await open(context, site)
+    await second.waitForFunction(() => navigator.serviceWorker.controller)
+    site.version = 2
+    await lookForUpdate(second)
+    await notice(first).waitFor()
+    await second.close()
+    await settle(first)
+    assert(await kept(first), 'the page reloaded without asking')
+    assert(await notice(first).isVisible(), 'the notice went away')
+  },
+
+  async 'work that starts during the update is kept until it ends'(context, site) {
+    const a = await returning(context, site)
+    const b = await open(context, site)
+    await work(a)
+    await work(b)
+    site.version = 2
+    site.slow = true
+    await lookForUpdate(a)
+    await notice(b).waitFor()
+    await a.getByRole('button', { name: 'Update' }).click()
+    await b.getByLabel('Work in progress').check()
+    await reloaded(a)
+    await settle(b)
+    assert(await kept(b), 'the working window reloaded')
+    await b.getByLabel('Work in progress').uncheck()
+    await reloaded(b)
+  },
+
+  async 'the app works inside a sandboxed frame'(context, site) {
+    const page = await context.newPage()
+    await page.goto(`${site.url}sandbox-host`)
+    const frame = page.frameLocator('iframe')
+    await frame.locator('textarea').waitFor()
+    await settle(page, 1500)
+    assert(await frame.locator('textarea').isVisible(), 'the app was replaced by an error page')
   },
 
   async 'a version already waiting shows the notice without hydration errors'(context, site) {

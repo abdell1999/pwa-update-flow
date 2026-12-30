@@ -73,7 +73,7 @@ describe('configuration warnings', () => {
   it('warns about a missing pwa configuration', () => {
     run({})
     expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn.mock.calls[0]![0]).toContain('@vite-pwa/nuxt')
+    expect(warn.mock.calls[0]![0]).toContain('`pwa` key')
   })
 
   it.each([
