@@ -4,6 +4,11 @@ import type { PwaUpdate, PwaUpdateEnv, PwaUpdateOptions, PwaUpdateState, UpdateR
 /** How long `update()` waits for the new worker to take over before it can be tried again. */
 const ACTIVATION_TIMEOUT = 10_000
 
+const CHECK_EVERY = 60 * 60_000
+
+/** Going back and forth between tabs must not ask the server every time. */
+const MIN_BETWEEN_CHECKS = 5 * 60_000
+
 function browserEnv(): PwaUpdateEnv {
   const nav = typeof navigator === 'undefined' ? undefined : navigator
   return {
@@ -21,12 +26,14 @@ function browserEnv(): PwaUpdateEnv {
  */
 export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
   const env = options.env ?? browserEnv()
+  const { checkEvery = CHECK_EVERY, checkOnVisible = true } = options
   const listeners = new Set<(state: Readonly<PwaUpdateState>) => void>()
   let state: Readonly<PwaUpdateState> = { available: false, busy: false, blocked: false, updating: false }
   let cleanups: (() => void)[] = []
   let started = false
   let registration: ServiceWorkerRegistration | undefined
   let waiting: ServiceWorker | undefined
+  let lastCheck = 0
   let reloadPending = false
   let reloaded = false
   let attempt: Promise<UpdateResult> | undefined
@@ -87,6 +94,12 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
     void env.serviceWorker.ready.then((ready) => {
       if (stopped) return
       registration = ready
+      // The browser has just looked for a new version by itself, on loading the page.
+      lastCheck = Date.now()
+      if (checkEvery !== false) {
+        const timer = setInterval(() => void check(), checkEvery)
+        cleanups.push(() => clearInterval(timer))
+      }
       const onFound = (): void => track(ready.installing)
       ready.addEventListener('updatefound', onFound)
       cleanups.push(() => ready.removeEventListener('updatefound', onFound))
@@ -96,10 +109,22 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
     const { document } = env
     if (!document) return
     const onVisibility = (): void => {
-      if (document.visibilityState === 'visible') void refreshBlocked()
+      if (document.visibilityState !== 'visible') return
+      void refreshBlocked()
+      if (checkOnVisible && Date.now() - lastCheck >= MIN_BETWEEN_CHECKS) void check()
     }
     document.addEventListener('visibilitychange', onVisibility)
     cleanups.push(() => document.removeEventListener('visibilitychange', onVisibility))
+  }
+
+  async function check(): Promise<void> {
+    if (!registration || !env.isOnline()) return
+    lastCheck = Date.now()
+    try {
+      await registration.update()
+    } catch {
+      // Offline or a failed download: the next check tries again.
+    }
   }
 
   /** The browser does not tell when other windows finish, so look when the person comes back. */
@@ -158,7 +183,7 @@ export function createPwaUpdate(options: PwaUpdateOptions = {}): PwaUpdate {
     },
     start,
     stop,
-    async check(): Promise<void> {},
+    check,
     hold: busy.hold,
     update,
   }
